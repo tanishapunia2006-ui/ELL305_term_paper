@@ -1,0 +1,801 @@
+% ===================================================================
+%  ELL305: Computer Architecture -- Term Paper Progress Report
+%  Transient-Execution Attacks and Defenses in Modern Processor
+%  Microarchitecture
+%
+%  Tanisha Punia (2024MT10038) | Somya Aditya (2024MT10090)
+%
+%  SELF-CONTAINED: the bibliography is embedded at the end of this file,
+%  so BibTeX is NOT required. Only one external file is needed:
+%      iitd_logo.png   (the official IIT Delhi crest, same folder as main.tex)
+%
+%  Compile with:  pdflatex main  (twice, so cross-references settle)
+% ===================================================================
+
+\documentclass[11pt,a4paper]{article}
+
+% ---------- Packages ----------
+\usepackage[margin=1in]{geometry}
+\usepackage{times}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{pgfgantt}
+\usepackage{natbib}
+\usepackage{fancyhdr}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, fit, backgrounds, calc}
+
+% ---------- Colour palette (used by the flowchart and Gantt charts) ----------
+\definecolor{navy}{HTML}{15335E}
+\definecolor{steel}{HTML}{2E6DA4}
+\definecolor{sky}{HTML}{DCE9F5}
+\definecolor{amber}{HTML}{B36B00}
+\definecolor{sand}{HTML}{FBEBD2}
+\definecolor{forest}{HTML}{2E7D5B}
+\definecolor{mint}{HTML}{DDF0E6}
+\definecolor{crimson}{HTML}{B02A37}
+\definecolor{slate}{HTML}{5A6570}
+\definecolor{paleslate}{HTML}{EDEFF2}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=navy,
+    citecolor=navy,
+    urlcolor=steel,
+    pdftitle={ELL305 Term Paper Progress Report},
+    pdfauthor={Tanisha Punia, Somya Aditya}
+}
+
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small ELL305 -- Term Paper}
+\fancyhead[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\titleformat{\section}{\normalfont\Large\bfseries\color{navy}}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries}{\thesubsection}{1em}{}
+
+\newcommand{\papertitle}{Transient-Execution Attacks and Defenses in Modern Processor Microarchitecture}
+
+% Edit the line below to set the submission date shown on the title page.
+\newcommand{\submissiondate}{24 August 2026}
+
+\begin{document}
+
+% ==================== PAGE 1: TITLE PAGE ====================
+\begin{titlepage}
+\centering
+\thispagestyle{empty}
+\vspace*{1.2cm}
+
+% Official IIT Delhi crest. The file iitd_logo.png must sit in the same
+% folder as main.tex. Adjust the width below to resize.
+\includegraphics[width=3.6cm]{iitd_logo.png}
+
+\vspace{1.4cm}
+
+{\Large \textbf{Indian Institute of Technology Delhi}}\\[0.3cm]
+{\large ELL305: Computer Architecture}\\[1.5cm]
+
+\rule{\linewidth}{0.5pt}\\[0.4cm]
+{\LARGE \textbf{Term Paper v1}}\\[0.35cm]
+{\Large \papertitle}\\[0.4cm]
+\rule{\linewidth}{0.5pt}\\[2cm]
+
+\begin{tabular}{rl}
+\textbf{Course Instructors:} & Prof.\ Sumantra Dutta Roy \\
+ & Prof.\ Subrat Kar \\[0.4cm]
+\textbf{Team Members:} & Tanisha Punia \quad (2024MT10038) \\
+ & Somya Aditya \quad (2024MT10090) \\[0.4cm]
+\textbf{Submission Date:} & \submissiondate \\
+\end{tabular}
+
+\vfill
+
+\end{titlepage}
+
+% ==================== PAGE 2: INTRODUCTION ====================
+\newpage
+\section*{Introduction}
+\addcontentsline{toc}{section}{Introduction}
+
+Modern processors achieve their performance largely by \emph{guessing}: they predict
+branch outcomes, execute instructions out of program  
+order, and speculatively access
+memory long before it is certain that any of this work is actually needed. This
+philosophy of speculative and out-of-order execution, covered in depth in the
+\emph{Pipelining} chapter of the course textbook by \citet{sarangi2025basic}, is
+responsible for the bulk of the performance gains seen in processors over the last
+three decades. However, beginning with the disclosure of the Spectre and Meltdown
+attacks in January 2018 \citep{kocher2019spectre,lipp2018meltdown}, it has become clear
+that this speculation leaves observable microarchitectural traces --- in caches,
+buffers, and predictor state --- even when the speculated instructions are eventually
+squashed and never architecturally committed. An attacker who can measure these traces,
+typically through cache-timing side channels \citep{yarom2014flushreload,osvik2006cache},
+can recover secret data that should never have been accessible to them.
+
+This term paper surveys \textbf{\papertitle{}}. The chosen topic sits directly at the
+intersection of processor microarchitecture and computer security: every attack studied
+here exploits a specific optimization taught in the course textbook (branch prediction,
+out-of-order execution, the cache hierarchy, or multiprocessor memory systems), and
+every defense studied here proposes a modification to one of these same mechanisms.
+
+\textbf{Why this topic?} 
+
+Transient-execution attacks are unusual among security topics
+in that they are not bugs in software, nor flaws in a cryptographic algorithm --- they
+are consequences of correct, well-engineered microarchitectural optimizations behaving
+exactly as designed. Studying them requires genuinely understanding the mechanisms
+taught in this course (Sections 1--6, mapped in detail later in this document), and
+reading the primary literature that both broke and repaired those mechanisms over the
+last eight years. This makes it an unusually direct way to connect classroom material
+to an active, still-evolving area of research --- the most recent paper in our
+collection, TONTOU \citep{trujillo2026tontou}, was disclosed at Black Hat USA in
+August 2026, within the last three weeks of this submission.
+
+\textbf{Objectives of the term paper:}
+\begin{enumerate}[nosep]
+    \item Establish the architectural background needed to understand speculative and
+    out-of-order execution, using the course textbook as the primary reference.
+    \item Survey the foundational and variant transient-execution attacks disclosed
+    between 2014 and 2026, organized chronologically and by exploited mechanism.
+    \item Survey the corresponding software, hardware, and formal-verification defenses
+    proposed in response.
+    \item Synthesize the above into a coherent taxonomy, and identify open problems that
+    remain unresolved as of 2026.
+\end{enumerate}
+
+% ==================== PAGE 3: WHAT THIS PDF CONTAINS ====================
+\newpage
+\section*{Content of this document}
+\addcontentsline{toc}{section}{Content of this document}
+
+This PDF is a \textbf{progress and planning report.} It
+is intended to show the current state of preparation and the plan for the remaining
+weeks. The document is organized page-by-page as follows:
+
+\begin{itemize}[nosep]
+    \item \textbf{Introduction} (previous page) --- motivation, scope, and objectives of
+    the chosen topic.
+    \item \textbf{Proposed Index of the Final Term Paper} --- the planned
+    section-by-section structure of the final submission, consolidated into six chapters.
+    \item \textbf{Mapping Flowchart} --- a visual flowchart connecting the proposed index
+    to the relevant sections of Sarangi sir's book and to the collected research
+    papers, organized by category.
+    \item \textbf{Progress So Far} --- a Gantt chart summarizing what has been completed
+    to date (topic selection, textbook mapping, literature collection, and setting up a
+    shared Zotero library).
+    \item \textbf{Proposed Plan for the Next Eight Weeks} --- a second Gantt chart
+    detailing the week-by-week reading and writing schedule that carries the project from
+    the current state through to a complete draft of the term paper.
+    \item \textbf{References} --- the complete list of \textbf{34 references} (33 papers
+    and technical documents plus the course textbook) collected so far, presented in
+    standard bibliographic form with a direct link to the source of each item.
+\end{itemize}
+
+% ==================== PAGE 4: PROPOSED INDEX ====================
+\newpage
+\section*{Proposed Index of the Final Term Paper}
+\addcontentsline{toc}{section}{Proposed Index of the Final Term Paper}
+
+Based on the literature collected so far, the final term paper is planned to follow the
+six-chapter structure below. This index will be
+refined as reading progresses through Weeks 2--9.
+
+\begin{enumerate}[label=\textbf{\arabic*.},leftmargin=1.4cm,itemsep=0.55em]
+    \item \textbf{Introduction \& Motivation} --- why speculative execution creates a
+    security surface, the distinction between architectural and microarchitectural
+    state, and the scope of the survey.
+
+    \item \textbf{Architectural Background} --- pipelining, branch prediction,
+    out-of-order execution and register renaming, and the cache hierarchy, as covered in
+    \citet{sarangi2025basic}, supported by the primary sources for each mechanism
+    (Tomasulo, McFarling, Seznec).
+
+    \item \textbf{Foundational Attacks \& Side-Channel Primitives} --- the cache-timing
+    primitives that make leakage measurable (Prime+Probe, Flush+Reload), followed by
+    Spectre and Meltdown, and an analysis of exactly which assumptions underlying
+    speculation they broke.
+
+    \item \textbf{Attack Taxonomy \& Variant Deep-Dive} --- a synthesis of the
+    classification schemes of \citet{canella2019systematic}, \citet{xiong2021survey} and
+    \citet{hu2021sok}, used as the organizing frame for a chronological deep-dive
+    through Foreshadow, SpectreRSB, ZombieLoad, LVI, Retbleed, Downfall, Inception,
+    GhostRace, SPECRUN, Branch Privilege Injection and VMScape.
+
+    \item \textbf{Defenses: Software, Hardware, and Verification} --- software
+    mitigations (Retpoline, Speculative Load Hardening), hardware and microarchitectural
+    defenses (SafeSpec, InvisiSpec, DOLMA, NDA), RTL-level formal verification (UPEC),
+    and how the Linux kernel actually shipped these mitigations in
+    practice.
+
+    \item \textbf{Open Problems \& Conclusion} --- cross-VM and cloud-specific attacks,
+    automated vulnerability discovery, the TONTOU disclosure of August 2026, and an
+    assessment of whether speculative execution can be made secure without sacrificing
+    the performance it was designed to deliver.
+\end{enumerate}
+
+% ==================== PAGE 5: MAPPING FLOWCHART ====================
+\newpage
+\newgeometry{top=0.85in, bottom=0.7in, left=0.5in, right=0.5in}
+\section*{Mapping Flowchart: }
+\addcontentsline{toc}{section}{Mapping Flowchart}
+
+\vspace{-0.3em}
+{\small Each proposed chapter is traced to the textbook sections that supply its
+architectural background, and onward to the Zotero sub-collection that supplies its
+primary literature.}
+
+\vspace{0.6em}
+
+\begin{center}
+\begin{tikzpicture}[
+    font=\small,
+    hdr/.style={text width=5.0cm, align=center, font=\bfseries},
+    idx/.style={draw=steel, line width=0.8pt, rounded corners=3pt, fill=sky,
+                text width=5.0cm, minimum height=1.05cm, align=center, inner sep=4pt},
+    book/.style={draw=amber, line width=0.8pt, rounded corners=3pt, fill=sand,
+                text width=5.0cm, minimum height=1.05cm, align=center, inner sep=4pt},
+    pap/.style={draw=forest, line width=0.8pt, rounded corners=3pt, fill=mint,
+                text width=5.0cm, minimum height=1.05cm, align=center, inner sep=4pt},
+    a1/.style={-{Stealth[length=2mm,width=1.6mm]}, line width=0.7pt, opacity=0.8},
+    a2/.style={-{Stealth[length=2mm,width=1.6mm]}, line width=0.7pt,
+               slate, opacity=0.55}
+]
+
+% ---- Column headers ----
+\node[hdr, navy]   at (0,1.75)    {Proposed Index};
+\node[hdr, amber]  at (6.4,1.75)  {Sarangi Sir's Textbook};
+\node[hdr, forest] at (12.8,1.75) {Zotero Sub-Collections};
+
+\draw[navy!30,  line width=0.7pt] (-2.6,1.28)  -- (2.6,1.28);
+\draw[amber!40, line width=0.7pt] (3.8,1.28)   -- (9.0,1.28);
+\draw[forest!35,line width=0.7pt] (10.2,1.28)  -- (15.4,1.28);
+
+% ---- Index column (6 nodes) ----
+\node[idx] (i1) at (0,  0.0) {\textbf{1.} Introduction \&\\Motivation};
+\node[idx] (i2) at (0, -2.8) {\textbf{2.} Architectural\\Background};
+\node[idx] (i3) at (0, -5.6) {\textbf{3.} Foundational Attacks\\\& Side-Channel Primitives};
+\node[idx] (i4) at (0, -8.4) {\textbf{4.} Attack Taxonomy \&\\Variant Deep-Dive};
+\node[idx] (i5) at (0,-11.2) {\textbf{5.} Defenses: Software,\\Hardware, Verification};
+\node[idx] (i6) at (0,-14.0) {\textbf{6.} Open Problems\\\& Conclusion};
+
+% ---- Textbook column (6 nodes) ----
+\node[book] (b1) at (6.4,  0.0) {\textbf{Sec 1:} Intro to Computer\\Architecture / ISA Design};
+\node[book] (b2) at (6.4, -2.8) {\textbf{Sec 2:} Processor Design\\and Control Unit};
+\node[book] (b3) at (6.4, -5.6) {\textbf{Sec 3:} Pipelining ---\\Branch Prediction, OoO};
+\node[book] (b4) at (6.4, -8.4) {\textbf{Sec 4:} Memory System\\--- Caches, Virtual Memory};
+\node[book] (b5) at (6.4,-11.2) {\textbf{Sec 5:} Multiprocessor\\Systems (MIMD)};
+\node[book] (b6) at (6.4,-14.0) {\textbf{Sec 6:} ARM / x86 /\\RISC-V Assembly};
+
+% ---- Zotero sub-collection column (8 nodes) ----
+\node[pap] (p1) at (12.8,  0.0) {\textbf{01} Architecture Background};
+\node[pap] (p2) at (12.8, -2.0) {\textbf{02} Side-Channel Primitives};
+\node[pap] (p3) at (12.8, -4.0) {\textbf{03} Foundational Attacks};
+\node[pap] (p4) at (12.8, -6.0) {\textbf{04} Surveys and SoK};
+\node[pap] (p5) at (12.8, -8.0) {\textbf{05} Attack Variants};
+\node[pap] (p6) at (12.8,-10.0) {\textbf{06} Defense Mechanisms};
+\node[pap] (p7) at (12.8,-12.0) {\textbf{07} Vendor Documentation};
+\node[pap] (p8) at (12.8,-14.0) {\textbf{08} Recent Work (2024--26)};
+
+% ---- Index -> Textbook (coloured by source chapter; fanned at both ends) ----
+\draw[a1, navy]    (2.5,  0.00) to[out=0,in=180] (3.9,  0.15);
+\draw[a1, steel]   (2.5, -2.50) to[out=0,in=180] (3.9, -0.15);
+\draw[a1, steel]   (2.5, -2.70) to[out=0,in=180] (3.9, -2.80);
+\draw[a1, steel]   (2.5, -2.90) to[out=0,in=180] (3.9, -5.28);
+\draw[a1, steel]   (2.5, -3.10) to[out=0,in=180] (3.9, -8.16);
+\draw[a1, crimson] (2.5, -5.45) to[out=0,in=180] (3.9, -5.44);
+\draw[a1, crimson] (2.5, -5.75) to[out=0,in=180] (3.9, -8.32);
+\draw[a1, amber]   (2.5, -8.10) to[out=0,in=180] (3.9, -5.60);
+\draw[a1, amber]   (2.5, -8.30) to[out=0,in=180] (3.9, -8.48);
+\draw[a1, amber]   (2.5, -8.50) to[out=0,in=180] (3.9,-11.05);
+\draw[a1, amber]   (2.5, -8.70) to[out=0,in=180] (3.9,-13.85);
+\draw[a1, forest]  (2.5,-11.00) to[out=0,in=180] (3.9, -5.76);
+\draw[a1, forest]  (2.5,-11.20) to[out=0,in=180] (3.9, -8.64);
+\draw[a1, forest]  (2.5,-11.40) to[out=0,in=180] (3.9,-14.15);
+\draw[a1, slate]   (2.5,-13.85) to[out=0,in=180] (3.9, -5.92);
+\draw[a1, slate]   (2.5,-14.15) to[out=0,in=180] (3.9,-11.35);
+
+% ---- Textbook -> Zotero sub-collections (fanned at both ends) ----
+\draw[a2] (8.9,  0.00) to[out=0,in=180] (10.3,  0.20);
+\draw[a2] (8.9, -2.80) to[out=0,in=180] (10.3,  0.00);
+\draw[a2] (8.9, -5.28) to[out=0,in=180] (10.3, -0.20);
+\draw[a2] (8.9, -5.44) to[out=0,in=180] (10.3, -3.88);
+\draw[a2] (8.9, -5.60) to[out=0,in=180] (10.3, -6.00);
+\draw[a2] (8.9, -5.76) to[out=0,in=180] (10.3, -7.80);
+\draw[a2] (8.9, -5.92) to[out=0,in=180] (10.3,-12.00);
+\draw[a2] (8.9, -8.16) to[out=0,in=180] (10.3, -2.00);
+\draw[a2] (8.9, -8.32) to[out=0,in=180] (10.3, -4.12);
+\draw[a2] (8.9, -8.48) to[out=0,in=180] (10.3, -8.00);
+\draw[a2] (8.9, -8.64) to[out=0,in=180] (10.3, -9.88);
+\draw[a2] (8.9,-11.05) to[out=0,in=180] (10.3, -8.20);
+\draw[a2] (8.9,-11.35) to[out=0,in=180] (10.3,-13.88);
+\draw[a2] (8.9,-13.85) to[out=0,in=180] (10.3,-10.12);
+\draw[a2] (8.9,-14.15) to[out=0,in=180] (10.3,-14.12);
+
+\end{tikzpicture}
+\end{center}
+
+\restoregeometry
+
+% ==================== PAGE 6: PROGRESS SO FAR ====================
+\newpage
+\section*{Progress So Far}
+\addcontentsline{toc}{section}{Progress So Far}
+
+
+\textbf{Completed in Week 1:}
+\begin{itemize}[nosep]
+    \item Finalized the topic: \papertitle{}.
+    \item Mapped the topic onto six sections of \citet{sarangi2025basic}.
+    \item Learned to use Zotero: installed the desktop app and browser connector, set up
+    a shared library, and organized references into 8 categorized sub-collections.
+    \item Collected, verified (for free/open access), and stored \textbf{33 papers and
+    technical documents plus the course textbook} --- 34 references in total --- with
+    attached PDFs in the shared Zotero library.
+    \item Established a reading order for the remaining weeks.
+    \item Drafted the proposed index and the mapping flowchart shown on the previous
+    pages.
+\end{itemize}
+
+\vspace{0.4em}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{ganttchart}[
+    hgrid={draw=black!12},
+    vgrid={*1{draw=black!12}},
+    x unit=1.5cm,
+    y unit chart=0.6cm,
+    y unit title=0.64cm,
+    canvas/.append style={fill=none, draw=black!35, line width=0.5pt},
+    title/.append style={fill=navy, draw=none},
+    title label font=\bfseries\small\color{white},
+    title height=1,
+    bar/.append style={fill=steel, draw=none, rounded corners=1.5pt},
+    bar height=0.54,
+    bar label font=\small,
+    group/.append style={fill=slate, draw=none},
+    group label font=\bfseries\small,
+    group height=0.32,
+    group peaks tip position=0,
+    group left shift=0,
+    group right shift=0,
+    milestone/.append style={fill=crimson, draw=none},
+    milestone label font=\bfseries\small\color{crimson}
+]{1}{7}
+    \gantttitle{Week 1 --- Completed (by day)}{7} \\
+    \gantttitlelist{1,...,7}{1} \\
+    \ganttbar{Choose topic; confirm textbook mapping }{1}{3} \\
+    \ganttbar{Learn Zotero; install connector, set up shared library}{4}{5} \\
+    \ganttbar{Collect \& verify 33 papers + textbook (open access)}{4}{6} \\
+    \ganttbar{Organize library into 8 categorized sub-collections}{5}{6} \\
+    \ganttbar{Draft proposed index \& mapping flowchart}{6}{7} \\
+    \ganttmilestone{Progress report submitted}{7}
+\end{ganttchart}%
+}
+\caption{Week~1 progress, shown day by day. All preparatory work --- topic selection,
+textbook mapping, literature collection and reference management --- is complete.}
+\label{fig:gantt1}
+\end{figure}
+
+% ==================== PAGE 7: PLAN FOR NEXT 8 WEEKS ====================
+\newpage
+\section*{Proposed Plan for the Next Eight Weeks}
+\addcontentsline{toc}{section}{Proposed Plan for the Next Eight Weeks}
+
+Figure~\ref{fig:gantt2} details the plan for \textbf{Weeks 2--9}. Unlike the previous
+plan, which covered only the reading phase, this schedule carries the project all the
+way through to a complete draft of the term paper: each reading block is immediately
+followed by the writing of the corresponding chapter, so that no chapter is left to be
+written from memory weeks after the underlying papers were read. 
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{ganttchart}[
+    hgrid={draw=black!12},
+    vgrid={*1{draw=black!12}},
+    x unit=1.55cm,
+    y unit chart=0.56cm,
+    y unit title=0.62cm,
+    canvas/.append style={fill=none, draw=black!35, line width=0.5pt},
+    title/.append style={fill=navy, draw=none},
+    title label font=\bfseries\small\color{white},
+    title height=1,
+    bar/.append style={fill=steel, draw=none, rounded corners=1.5pt},
+    bar height=0.52,
+    bar label font=\small,
+    group/.append style={fill=slate, draw=none},
+    group label font=\bfseries\small,
+    group height=0.32,
+    group peaks tip position=0,
+    group left shift=0,
+    group right shift=0,
+    milestone/.append style={fill=crimson, draw=none},
+    milestone label font=\bfseries\small\color{crimson}
+]{2}{9}
+    \gantttitle{Week 2}{1} \gantttitle{Week 3}{1}
+    \gantttitle{Week 4}{1} \gantttitle{Week 5}{1}
+    \gantttitle{Week 6}{1} \gantttitle{Week 7}{1}
+    \gantttitle{Week 8}{1} \gantttitle{Week 9}{1} \\
+
+    % ---- Phase 1 ----
+    \ganttgroup{Phase 1 --- Background \& Foundations}{2}{4} \\
+    \ganttbar{Textbook Sec 1--4; Tomasulo, McFarling, Seznec}{2}{2} \\
+    \ganttbar{Osvik, Flush+Reload, Spectre, Meltdown}{3}{3} \\
+    \ganttbar{\textbf{Write} Ch.\ 1--2 (Intro, Background)}{3}{4} \\
+
+    % ---- Phase 2 ----
+    \ganttgroup{Phase 2 --- Taxonomy \& Attack Variants}{4}{6} \\
+    \ganttbar{Foreshadow, SpectreRSB, ZombieLoad, LVI}{4}{4} \\
+    \ganttbar{Canella, Xiong \& Szefer, Hu/He/Lee (taxonomy)}{5}{5} \\
+    \ganttbar{Retbleed, Downfall, Inception, GhostRace}{5}{6} \\
+    \ganttbar{SPECRUN, BPRC, VMScape}{6}{6} \\
+    \ganttbar{\textbf{Write} Ch.\ 3--4 (Foundations, Taxonomy)}{5}{6} \\
+    \ganttmilestone{Mid-point review}{6} \\
+
+    % ---- Phase 3 ----
+    \ganttgroup{Phase 3 --- Defenses \& Vendor Response}{7}{8} \\
+    \ganttbar{Retpoline, SLH, SafeSpec, InvisiSpec}{7}{7} \\
+    \ganttbar{DOLMA, NDA, UPEC; Linux kernel documentation}{7}{8} \\
+    \ganttbar{\textbf{Write} Ch.\ 5 (Defenses)}{7}{8} \\
+
+    % ---- Phase 4 ----
+    \ganttgroup{Phase 4 --- Recent Work \& Integration}{8}{9} \\
+    \ganttbar{Castes \& Baumann, $\mu$RL, TONTOU (2026)}{8}{8} \\
+    \ganttbar{\textbf{Write} Ch.\ 6 (Open Problems, Conclusion)}{8}{9} \\
+    \ganttbar{Integrate chapters; figures, tables, bibliography}{9}{9} \\
+    \ganttmilestone{Complete draft ready}{9}
+\end{ganttchart}%
+}
+\caption{Detailed eight-week plan (Weeks~2--9) covering the complete term paper, from
+architectural background through to an integrated draft.  }
+\label{fig:gantt2}
+\end{figure}
+
+
+
+% ==================== PAGE 8+: REFERENCES ====================
+\newpage
+\section*{References}
+\addcontentsline{toc}{section}{References}
+
+All \textbf{34 references} (33 papers and technical documents plus the course textbook)
+are stored in a shared Zotero library (collection \texttt{ELL305}), organized into
+8 sub-collections. They are listed below in standard bibliographic form; the URL given
+with each entry is the exact source location recorded in our Zotero library (journal
+page, USENIX or arXiv PDF, or vendor documentation page).
+Every item has been verified as freely accessible and has its full text attached in the
+shared library.
+
+\vspace{0.5em}
+
+% ------------------------------------------------------------------
+% EMBEDDED BIBLIOGRAPHY (34 entries, plainnat style, natbib-compatible)
+%
+% This was generated from the Zotero export and is pasted in directly so
+% that no separate .bib file and no BibTeX run are needed. To add a new
+% reference, copy the pattern of an existing \bibitem:
+%
+%   \bibitem[Author(Year)]{citationkey}
+%   Full Author List.
+%   \newblock Title of the paper.
+%   \newblock In \emph{Venue}, pages X--Y, Year.
+%   \newblock URL \url{https://...}.
+%
+% Entries are in alphabetical order by first author's surname.
+% ------------------------------------------------------------------
+
+\renewcommand{\bibsection}{}   % the \section*{References} above is the heading
+
+\begin{thebibliography}{34}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Canella et~al.(2019)Canella, Van~Bulck, Schwarz, Lipp, von Berg,
+  Ortner, Piessens, Evtyushkin, and Gruss]{canella2019systematic}
+Claudio Canella, Jo~Van~Bulck, Michael Schwarz, Moritz Lipp, Benjamin von Berg,
+  Philipp Ortner, Frank Piessens, Dmitry Evtyushkin, and Daniel Gruss.
+\newblock A systematic evaluation of transient execution attacks and defenses.
+\newblock In \emph{Proceedings of the 28th USENIX Security Symposium}, pages
+  249--266, 2019.
+\newblock URL \url{https://www.usenix.org/system/files/sec19-canella.pdf}.
+
+\bibitem[Carruth(2018)]{carruth2018slh}
+Chandler Carruth.
+\newblock Speculative load hardening: A {Spectre} variant \#1 mitigation
+  technique.
+\newblock LLVM design document, 2018.
+\newblock URL \url{https://llvm.org/docs/SpeculativeLoadHardening.html}.
+
+\bibitem[Castes and Baumann(2024)]{castes2024coregap}
+Charly Castes and Andrew Baumann.
+\newblock Sharing is leaking: Blocking transient-execution attacks with
+  core-gapped confidential {VM}s.
+\newblock In \emph{Proceedings of the 29th ACM International Conference on
+  Architectural Support for Programming Languages and Operating Systems
+  (ASPLOS), Volume 4}, pages 109--123, 2024.
+\newblock URL \url{https://dl.acm.org/doi/10.1145/3622781.3674190}.
+
+\bibitem[Fadiheh et~al.(2023)Fadiheh, Wezel, Bade, Sauer, Stoffel, and
+  Kunz]{fadiheh2021upec}
+Mohammad~Rahmani Fadiheh, Johannes~M\"{u}ller Wezel, Jan Bade, Martin Sauer,
+  Dominik Stoffel, and Wolfgang Kunz.
+\newblock An exhaustive approach to detecting transient execution side channels
+  in {RTL} designs of processors.
+\newblock \emph{IEEE Transactions on Computers}, 72\penalty0 (1):\penalty0
+  222--235, 2023.
+\newblock URL \url{https://arxiv.org/abs/2108.01979}.
+\newblock Also available as arXiv:2108.01979.
+
+\bibitem[Graf et~al.(2026)Graf, R\"{u}egge, Hajiabadi, and
+  Razavi]{graf2026vmscape}
+Jean-Claude Graf, Sandro R\"{u}egge, Ahmad Hajiabadi, and Kaveh Razavi.
+\newblock {VMSCAPE}: Exposing and exploiting incomplete branch predictor
+  isolation in cloud environments.
+\newblock In \emph{Proceedings of the 2026 IEEE Symposium on Security and
+  Privacy (S\&P)}, 2026.
+\newblock URL \url{https://ieeexplore.ieee.org/document/11573554/}.
+
+\bibitem[Hu et~al.(2021)Hu, He, and Lee]{hu2021sok}
+Guangyuan Hu, Zecheng He, and Ruby~B. Lee.
+\newblock {SoK}: Hardware defenses against speculative execution attacks.
+\newblock In \emph{Proceedings of the International Symposium on Secure and
+  Private Execution Environment Design (SEED)}, pages 108--120, 2021.
+\newblock URL \url{https://ieeexplore.ieee.org/document/9604359/}.
+
+\bibitem[Khasawneh et~al.(2019)Khasawneh, Koruyeh, Song, Evtyushkin, Ponomarev,
+  and Abu-Ghazaleh]{khasawneh2019safespec}
+Khaled~N. Khasawneh, Esmaeil~Mohammadian Koruyeh, Chengyu Song, Dmitry
+  Evtyushkin, Dmitry Ponomarev, and Nael Abu-Ghazaleh.
+\newblock {SafeSpec}: Banishing the spectre of a meltdown with leakage-free
+  speculation.
+\newblock In \emph{Proceedings of the 56th ACM/IEEE Design Automation
+  Conference (DAC)}, pages 1--6, 2019.
+\newblock URL \url{https://arxiv.org/abs/1806.05179}.
+
+\bibitem[Kocher et~al.(2020)Kocher, Horn, Fogh, Genkin, Gruss, Haas, Hamburg,
+  Lipp, Mangard, Prescher, Schwarz, and Yarom]{kocher2019spectre}
+Paul Kocher, Jann Horn, Anders Fogh, Daniel Genkin, Daniel Gruss, Werner Haas,
+  Mike Hamburg, Moritz Lipp, Stefan Mangard, Thomas Prescher, Michael Schwarz,
+  and Yuval Yarom.
+\newblock Spectre attacks: Exploiting speculative execution.
+\newblock \emph{Communications of the ACM}, 63\penalty0 (7):\penalty0 93--101,
+  2020.
+\newblock URL \url{https://dl.acm.org/doi/10.1145/3399742}.
+\newblock Originally presented at IEEE S\&P 2019.
+
+\bibitem[Koruyeh et~al.(2018)Koruyeh, Khasawneh, Song, and
+  Abu-Ghazaleh]{koruyeh2018spectrersb}
+Esmaeil~Mohammadian Koruyeh, Khaled~N. Khasawneh, Chengyu Song, and Nael
+  Abu-Ghazaleh.
+\newblock Spectre returns! speculation attacks using the return stack buffer.
+\newblock In \emph{Proceedings of the 12th USENIX Workshop on Offensive
+  Technologies (WOOT)}, 2018.
+\newblock URL \url{https://ieeexplore.ieee.org/document/10387456/}.
+
+\bibitem[Lipp et~al.(2018)Lipp, Schwarz, Gruss, Prescher, Haas, Fogh, Horn,
+  Mangard, Kocher, Genkin, Yarom, and Hamburg]{lipp2018meltdown}
+Moritz Lipp, Michael Schwarz, Daniel Gruss, Thomas Prescher, Werner Haas,
+  Anders Fogh, Jann Horn, Stefan Mangard, Paul Kocher, Daniel Genkin, Yuval
+  Yarom, and Mike Hamburg.
+\newblock Meltdown: Reading kernel memory from user space.
+\newblock In \emph{Proceedings of the 27th USENIX Security Symposium}, pages
+  973--990, 2018.
+\newblock URL \url{https://dl.acm.org/doi/10.1145/3357033}.
+
+\bibitem[Loughlin et~al.(2021)Loughlin, Neal, Ma, Tsai, Weisse, Narayanasamy,
+  and Kasikci]{loughlin2021dolma}
+Kevin Loughlin, Ian Neal, Jiacheng Ma, Elisa Tsai, Ofir Weisse, Satish
+  Narayanasamy, and Baris Kasikci.
+\newblock {DOLMA}: Securing speculation with the principle of transient
+  non-observability.
+\newblock In \emph{Proceedings of the 30th USENIX Security Symposium}, pages
+  1397--1414, 2021.
+\newblock URL \url{https://www.usenix.org/system/files/sec21-loughlin.pdf}.
+
+\bibitem[McFarling(1993)]{mcfarling1993}
+Scott McFarling.
+\newblock Combining branch predictors.
+\newblock Technical Report WRL Technical Note TN-36, Digital Equipment
+  Corporation, Western Research Laboratory, 1993.
+\newblock URL \url{http://classweb.ece.umd.edu/enee646.F2007/combining.pdf}.
+
+\bibitem[Moghimi(2023)]{moghimi2023downfall}
+Daniel Moghimi.
+\newblock Downfall: Exploiting speculative data gathering.
+\newblock In \emph{Proceedings of the 32nd USENIX Security Symposium}, pages
+  7179--7193, 2023.
+\newblock URL
+  \url{https://www.usenix.org/system/files/usenixsecurity23-moghimi.pdf}.
+
+\bibitem[Osvik et~al.(2006)Osvik, Shamir, and Tromer]{osvik2006cache}
+Dag~Arne Osvik, Adi Shamir, and Eran Tromer.
+\newblock Cache attacks and countermeasures: The case of {AES}.
+\newblock In \emph{Topics in Cryptology -- CT-RSA 2006}, volume 3860 of
+  \emph{Lecture Notes in Computer Science}, pages 1--20. Springer, 2006.
+\newblock URL
+  \url{https://link.springer.com/content/pdf/10.1007/11605805_1.pdf}.
+
+\bibitem[Ragab et~al.(2024)Ragab, Mambretti, Kurmus, and
+  Giuffrida]{ragab2024ghostrace}
+Hany Ragab, Andrea Mambretti, Anil Kurmus, and Cristiano Giuffrida.
+\newblock {GhostRace}: Exploiting and mitigating speculative race conditions.
+\newblock In \emph{Proceedings of the 33rd USENIX Security Symposium}, pages
+  6821--6838, 2024.
+\newblock URL
+  \url{https://www.usenix.org/system/files/usenixsecurity24-ragab.pdf}.
+
+\bibitem[R\"{u}egge et~al.(2025)R\"{u}egge, Wikner, and Razavi]{ruegge2025bprc}
+Sandro R\"{u}egge, Johannes Wikner, and Kaveh Razavi.
+\newblock Branch privilege injection: Compromising {Spectre} v2 hardware
+  mitigations by exploiting branch predictor race conditions.
+\newblock In \emph{Proceedings of the 34th USENIX Security Symposium}, 2025.
+\newblock URL
+  \url{https://www.usenix.org/system/files/usenixsecurity25-ruegge.pdf}.
+
+\bibitem[Sarangi(2025)]{sarangi2025basic}
+Smruti~R. Sarangi.
+\newblock \emph{Basic Computer Architecture}.
+\newblock Self-published, IIT Delhi, 3.09 edition, 2025.
+\newblock URL \url{https://srsarangi.github.io/archbook/archbook.pdf}.
+
+\bibitem[Schwarz et~al.(2019)Schwarz, Lipp, Moghimi, Van~Bulck, Stecklina,
+  Prescher, and Gruss]{schwarz2019zombieload}
+Michael Schwarz, Moritz Lipp, Daniel Moghimi, Jo~Van~Bulck, Julian Stecklina,
+  Thomas Prescher, and Daniel Gruss.
+\newblock {ZombieLoad}: Cross-privilege-boundary data sampling.
+\newblock In \emph{Proceedings of the 2019 ACM SIGSAC Conference on Computer
+  and Communications Security (CCS)}, pages 753--768, 2019.
+\newblock URL \url{https://dl.acm.org/doi/10.1145/3319535.3354252}.
+
+\bibitem[Seznec(2011)]{seznec2011tage}
+Andr\'{e} Seznec.
+\newblock A new case for the {TAGE} branch predictor.
+\newblock In \emph{Proceedings of the 44th Annual IEEE/ACM International
+  Symposium on Microarchitecture (MICRO-44)}, pages 117--127, 2011.
+\newblock URL \url{https://dl.acm.org/doi/10.1145/2155620.2155635}.
+
+\bibitem[Shen et~al.(2024)Shen, Qu, and Zhang]{shen2024specrun}
+Chaoqun Shen, Gang Qu, and Jiliang Zhang.
+\newblock {SPECRUN}: The danger of speculative runahead execution in
+  processors.
+\newblock In \emph{Proceedings of the 61st ACM/IEEE Design Automation
+  Conference (DAC)}, pages 1--6, 2024.
+\newblock URL \url{https://dl.acm.org/doi/10.1145/3649329.3655932}.
+\newblock Also available as arXiv:2312.01832.
+
+\bibitem[{The Linux Kernel Documentation
+  Project}(2026{\natexlab{a}})]{kernel_hwvuln}
+{The Linux Kernel Documentation Project}.
+\newblock Hardware vulnerabilities.
+\newblock Linux kernel administration guide, 2026{\natexlab{a}}.
+\newblock URL \url{https://docs.kernel.org/admin-guide/hw-vuln/index.html}.
+
+\bibitem[{The Linux Kernel Documentation
+  Project}(2026{\natexlab{b}})]{kernel_spectre}
+{The Linux Kernel Documentation Project}.
+\newblock Spectre side channels.
+\newblock Linux kernel administration guide, 2026{\natexlab{b}}.
+\newblock URL \url{https://docs.kernel.org/admin-guide/hw-vuln/spectre.html}.
+
+\bibitem[Tol et~al.(2025)Tol, Derya, and Sunar]{tol2025murl}
+M.~Caner Tol, Kemal Derya, and Berk Sunar.
+\newblock $\mu${RL}: Discovering transient execution vulnerabilities using
+  reinforcement learning.
+\newblock arXiv preprint arXiv:2502.14307, 2025.
+\newblock URL \url{https://arxiv.org/abs/2502.14307}.
+
+\bibitem[Tomasulo(1967)]{tomasulo1967}
+Robert~M. Tomasulo.
+\newblock An efficient algorithm for exploiting multiple arithmetic units.
+\newblock \emph{IBM Journal of Research and Development}, 11\penalty0
+  (1):\penalty0 25--33, 1967.
+\newblock URL \url{http://ieeexplore.ieee.org/document/5392028/}.
+
+\bibitem[Trujillo and Yan(2026)]{trujillo2026tontou}
+Dani\"{e}l Trujillo and Mengjia Yan.
+\newblock {TONTOU}: On the exploitability of time-of-neutralization to
+  time-of-use windows.
+\newblock In \emph{Proceedings of the 35th USENIX Security Symposium}, 2026.
+\newblock URL
+  \url{https://www.usenix.org/conference/usenixsecurity26/presentation/trujillo}.
+\newblock Disclosed at Black Hat USA, August 2026; see AMD Security Bulletin
+  AMD-SB-7061 and CVE-2026-68480.
+
+\bibitem[Trujillo et~al.(2023)Trujillo, Wikner, and
+  Razavi]{trujillo2023inception}
+Dani\"{e}l Trujillo, Johannes Wikner, and Kaveh Razavi.
+\newblock Inception: Exposing new attack surfaces with training in transient
+  execution.
+\newblock In \emph{Proceedings of the 32nd USENIX Security Symposium}, pages
+  7303--7320, 2023.
+\newblock URL
+  \url{https://www.usenix.org/system/files/usenixsecurity23-trujillo.pdf}.
+
+\bibitem[Turner(2018)]{turner2018retpoline}
+Paul Turner.
+\newblock Retpoline: A software construct for preventing
+  branch-target-injection.
+\newblock Google technical whitepaper, 2018.
+\newblock URL \url{https://support.google.com/faqs/answer/7625886}.
+
+\bibitem[Van~Bulck et~al.(2018)Van~Bulck, Minkin, Weisse, Genkin, Kasikci,
+  Piessens, Silberstein, Wenisch, Yarom, and Strackx]{vanbulck2018foreshadow}
+Jo~Van~Bulck, Marina Minkin, Ofir Weisse, Daniel Genkin, Baris Kasikci, Frank
+  Piessens, Mark Silberstein, Thomas~F. Wenisch, Yuval Yarom, and Raoul
+  Strackx.
+\newblock Foreshadow: Extracting the keys to the {Intel} {SGX} kingdom with
+  transient out-of-order execution.
+\newblock In \emph{Proceedings of the 27th USENIX Security Symposium}, pages
+  991--1008, 2018.
+\newblock URL
+  \url{https://www.usenix.org/system/files/conference/usenixsecurity18/sec18-van_bulck.pdf}.
+
+\bibitem[Van~Bulck et~al.(2020)Van~Bulck, Moghimi, Schwarz, Lipp, Minkin,
+  Genkin, Yarom, Sunar, Gruss, and Piessens]{vanbulck2020lvi}
+Jo~Van~Bulck, Daniel Moghimi, Michael Schwarz, Moritz Lipp, Marina Minkin,
+  Daniel Genkin, Yuval Yarom, Berk Sunar, Daniel Gruss, and Frank Piessens.
+\newblock {LVI}: Hijacking transient execution through microarchitectural load
+  value injection.
+\newblock In \emph{Proceedings of the 2020 IEEE Symposium on Security and
+  Privacy (S\&P)}, pages 54--72, 2020.
+\newblock URL \url{https://ieeexplore.ieee.org/document/9152763/}.
+
+\bibitem[Weisse et~al.(2019)Weisse, Neal, Loughlin, Wenisch, and
+  Kasikci]{weisse2019nda}
+Ofir Weisse, Ian Neal, Kevin Loughlin, Thomas~F. Wenisch, and Baris Kasikci.
+\newblock {NDA}: Preventing speculative execution attacks at their source.
+\newblock In \emph{Proceedings of the 52nd Annual IEEE/ACM International
+  Symposium on Microarchitecture (MICRO)}, pages 572--586, 2019.
+\newblock URL \url{https://dl.acm.org/doi/10.1145/3352460.3358306}.
+
+\bibitem[Wikner and Razavi(2022)]{wikner2022retbleed}
+Johannes Wikner and Kaveh Razavi.
+\newblock {RETBLEED}: Arbitrary speculative code execution with return
+  instructions.
+\newblock In \emph{Proceedings of the 31st USENIX Security Symposium}, pages
+  3825--3842, 2022.
+\newblock URL \url{https://www.usenix.org/system/files/sec22-wikner.pdf}.
+
+\bibitem[Xiong and Szefer(2021)]{xiong2021survey}
+Wenjie Xiong and Jakub Szefer.
+\newblock Survey of transient execution attacks and their mitigations.
+\newblock \emph{ACM Computing Surveys}, 54\penalty0 (3):\penalty0 1--36, 2021.
+\newblock URL \url{https://dl.acm.org/doi/10.1145/3442479}.
+
+\bibitem[Yan et~al.(2018)Yan, Choi, Skarlatos, Morrison, Fletcher, and
+  Torrellas]{yan2018invisispec}
+Mengjia Yan, Jiho Choi, Dimitrios Skarlatos, Adam Morrison, Christopher~W.
+  Fletcher, and Josep Torrellas.
+\newblock {InvisiSpec}: Making speculative execution invisible in the cache
+  hierarchy.
+\newblock In \emph{Proceedings of the 51st Annual IEEE/ACM International
+  Symposium on Microarchitecture (MICRO)}, pages 428--441, 2018.
+\newblock URL \url{https://ieeexplore.ieee.org/document/8574559/}.
+
+\bibitem[Yarom and Falkner(2014)]{yarom2014flushreload}
+Yuval Yarom and Katrina Falkner.
+\newblock {FLUSH+RELOAD}: A high resolution, low noise, {L3} cache side-channel
+  attack.
+\newblock In \emph{Proceedings of the 23rd USENIX Security Symposium}, pages
+  719--732, 2014.
+\newblock URL
+  \url{https://www.usenix.org/system/files/conference/usenixsecurity14/sec14-paper-yarom.pdf}.
+
+\end{thebibliography}
+
+\end{document}
